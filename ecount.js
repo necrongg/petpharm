@@ -80,9 +80,9 @@ document.addEventListener('keydown', function (e) {
                     empValue = '김철현';
                 }
 
-                // 고정 직배 이름 목록 배열
-                // 주문자명
-                const names = ['곽정근', '정계은', '이민기', '최우진', '정두선', '정지원'];
+                // 고정 직배 ID 목록 배열
+                // ID
+                const names = ['kwakjk38668', 'mega2mega2', 'shmegaon', 'mph001', 'mega2994', 'nhplaza1125'];
                 // 목록에 포함되어 있으면 알림창 표시
                 if (names.includes(valueToInsert)) {
                     alert("고정직배 확인");

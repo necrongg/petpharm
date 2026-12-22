@@ -1,4 +1,4 @@
-const VERSION = '1.0.38';
+const VERSION = '1.0.39';
 
 // ===== 설정 상수 =====
 const CONFIG = {
@@ -28,10 +28,10 @@ function loadState() {
     if (raw) {
       const st = JSON.parse(raw);
       return Object.assign(
-          { running: false, stage: 'idle', queue: [], current: null, logs: [] }, st);
+          { running: false, stage: 'idle', queue: [], current: null, results: [], logs: [] }, st);
     }
   } catch (e) { /* 무시 */ }
-  return { running: false, stage: 'idle', queue: [], current: null, logs: [] };
+  return { running: false, stage: 'idle', queue: [], current: null, results: [], logs: [] };
 }
 function saveState(st) {
   GM_setValue(STATE_KEY, JSON.stringify(st));
@@ -289,9 +289,9 @@ async function prepareCase(name) {
   if (!member.company || !member.ceo || !member.address) {
     throw new Error(name + ': 회원정보(약국명/대표자명/주소)가 비어 있습니다.');
   }
-  const resultLine = member.company + '(' + member.ceo + '/' + sidoSigungu(member.address) + ')';
-  log(name + ': 게시글 sno=' + target.sno + ', ' + resultLine);
-  return { name, sno: target.sno, member, resultLine };
+  const sheetLine = member.company + '(' + member.ceo + '/' + sidoSigungu(member.address) + ')';
+  log(name + ': 게시글 sno=' + target.sno + ', ' + sheetLine);
+  return { name, sno: target.sno, member, sheetLine };
 }
 
 let processingNext = false;
@@ -308,7 +308,7 @@ async function processNextInner() {
     st.stage = 'idle';
     st.current = null;
     saveState(st);
-    log('✅ 모든 건 완료.');
+    log('✅ 모든 건 완료. 아래 시트 작성용 줄을 복사해 시트에 붙여넣으세요.');
     renderPanel();
     return;
   }
@@ -691,10 +691,12 @@ async function doHanjin() {
 
     const st2 = loadState();
     if (!st2.running) return;
+    st2.results = st2.results || [];
+    st2.results.push(cur.sheetLine);
     st2.current = null;
     st2.stage = 'next';
     saveState(st2);
-    log('✅ ' + cur.name + ' 완료: ' + cur.resultLine);
+    log('✅ ' + cur.name + ' 완료: ' + cur.sheetLine);
     location.href = CONFIG.boardUrl;
   } catch (e) {
     fail(cur.name + ' 한진 단계: ' + e.message);
@@ -708,6 +710,7 @@ function renderPanel() {
   if (!panelEls) return;
   const st = loadState();
   panelEls.log.textContent = st.logs.join('\n');
+  if (panelEls.results) panelEls.results.value = (st.results || []).join('\n');
   panelEls.log.scrollTop = panelEls.log.scrollHeight;
   panelEls.status.textContent = st.running
       ? '진행 중: ' + (st.current ? st.current.name : '') + ' / 남은 ' + st.queue.length + '건'
@@ -786,12 +789,16 @@ function buildPanel() {
       + '<button id="pp-debug">진단</button> '
       + '<span id="pp-status"></span></div>'
       + '<pre id="pp-log" style="height:110px;overflow:auto;background:#f5f5f5;padding:6px;white-space:pre-wrap"></pre>'
+      + '<div style="font-weight:bold;margin:6px 0 2px">시트 작성용 줄</div>'
+      + '<textarea id="pp-results" rows="4" style="width:100%" readonly></textarea>'
+      + '<button id="pp-copy" style="margin-top:6px">복사</button> '
       + '<button id="pp-copy-log" style="margin-top:6px">로그 복사</button>';
   document.body.appendChild(box);
   const panelToggle = makeCollapsible(box, 'pp-fab', loadState().running);
   box.querySelector('#pp-collapse').addEventListener('click', () => panelToggle.setOpen(false));
   panelEls = {
     log: box.querySelector('#pp-log'),
+    results: box.querySelector('#pp-results'),
     status: box.querySelector('#pp-status'),
   };
   box.querySelector('#pp-start').addEventListener('click', () => {
@@ -799,7 +806,7 @@ function buildPanel() {
         .split('\n').map((s) => s.trim()).filter(Boolean);
     if (!names.length) { alert('이름을 입력하세요.'); return; }
     panelToggle.setOpen(true);
-    saveState({ running: true, stage: 'next', queue: names, current: null, logs: [] });
+    saveState({ running: true, stage: 'next', queue: names, current: null, results: [], logs: [] });
     log('시작: ' + names.join(', '));
     if (location.pathname.includes('article_list.php')) processNext();
     else location.href = CONFIG.boardUrl;
@@ -815,6 +822,9 @@ function buildPanel() {
           (a.getAttribute('href') || a.getAttribute('onclick') || a.value || norm(a.textContent)).slice(0, 70)).join(' | ');
       log('행' + i + ': ' + t + ' || ' + links);
     });
+  });
+  box.querySelector('#pp-copy').addEventListener('click', async () => {
+    if (await copyText(panelEls.results.value, panelEls.results)) log('시트 작성용 줄 복사됨');
   });
   box.querySelector('#pp-copy-log').addEventListener('click', async () => {
     if (await copyText(panelEls.log.textContent, null)) log('로그 복사됨');

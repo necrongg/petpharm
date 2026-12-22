@@ -1,4 +1,4 @@
-const VERSION = '1.0.35';
+const VERSION = '1.0.38';
 
 // ===== 설정 상수 =====
 const CONFIG = {
@@ -28,10 +28,10 @@ function loadState() {
     if (raw) {
       const st = JSON.parse(raw);
       return Object.assign(
-          { running: false, stage: 'idle', queue: [], current: null, results: [], logs: [] }, st);
+          { running: false, stage: 'idle', queue: [], current: null, logs: [] }, st);
     }
   } catch (e) { /* 무시 */ }
-  return { running: false, stage: 'idle', queue: [], current: null, results: [], logs: [] };
+  return { running: false, stage: 'idle', queue: [], current: null, logs: [] };
 }
 function saveState(st) {
   GM_setValue(STATE_KEY, JSON.stringify(st));
@@ -289,9 +289,9 @@ async function prepareCase(name) {
   if (!member.company || !member.ceo || !member.address) {
     throw new Error(name + ': 회원정보(약국명/대표자명/주소)가 비어 있습니다.');
   }
-  const sheetLine = member.company + '(' + member.ceo + '/' + sidoSigungu(member.address) + ')';
-  log(name + ': 게시글 sno=' + target.sno + ', ' + sheetLine);
-  return { name, sno: target.sno, member, sheetLine };
+  const resultLine = member.company + '(' + member.ceo + '/' + sidoSigungu(member.address) + ')';
+  log(name + ': 게시글 sno=' + target.sno + ', ' + resultLine);
+  return { name, sno: target.sno, member, resultLine };
 }
 
 let processingNext = false;
@@ -308,7 +308,7 @@ async function processNextInner() {
     st.stage = 'idle';
     st.current = null;
     saveState(st);
-    log('✅ 모든 건 완료. 아래 시트 작성용 줄을 복사해 시트에 붙여넣으세요.');
+    log('✅ 모든 건 완료.');
     renderPanel();
     return;
   }
@@ -373,7 +373,7 @@ async function doReply() {
     // 답변 상태 콤보 기본값이 답변완료일 수 있어 중복 판단에 쓰지 않는다.
     // 중복 방지는 게시판 목록의 답변상태로 이미 확인했다.
 
-    // 양식은 직접 클릭해야 저장된 양식이 불러와짐: 콤보 클릭 → 옵션 클릭 → 1초 대기
+    // 양식은 직접 클릭해야 저장된 양식이 불러와짐: 콤보 클릭 → 옵션 클릭 → 2초 대기
     const templateOpt = Array.from(templateSel.options)
         .find((o) => norm(o.textContent) === CONFIG.templateLabel);
     if (!templateOpt) throw new Error('고정 양식을 찾지 못했습니다.');
@@ -388,7 +388,7 @@ async function doReply() {
     templateSel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     templateSel.dispatchEvent(new Event('input', { bubbles: true }));
     templateSel.dispatchEvent(new Event('change', { bubbles: true }));
-    await sleep(3000);
+    await sleep(2000);
     log(cur.name + ': 고정 양식 본문 적용 확인');
 
     if (statusSel && !setSelectByText(statusSel, '답변완료')) {
@@ -691,16 +691,16 @@ async function doHanjin() {
 
     const st2 = loadState();
     if (!st2.running) return;
-    st2.results.push(cur.sheetLine);
     st2.current = null;
     st2.stage = 'next';
     saveState(st2);
-    log('✅ ' + cur.name + ' 완료: ' + cur.sheetLine);
+    log('✅ ' + cur.name + ' 완료: ' + cur.resultLine);
     location.href = CONFIG.boardUrl;
   } catch (e) {
     fail(cur.name + ' 한진 단계: ' + e.message);
   }
 }
+
 
 // ===== 패널 UI (gdadmin) / 상태 표시 (한진) =====
 let panelEls = null;
@@ -709,7 +709,6 @@ function renderPanel() {
   const st = loadState();
   panelEls.log.textContent = st.logs.join('\n');
   panelEls.log.scrollTop = panelEls.log.scrollHeight;
-  panelEls.results.value = st.results.join('\n');
   panelEls.status.textContent = st.running
       ? '진행 중: ' + (st.current ? st.current.name : '') + ' / 남은 ' + st.queue.length + '건'
       : '대기 중';
@@ -780,8 +779,6 @@ function buildPanel() {
   box.innerHTML =
       '<div style="font-weight:bold;margin-bottom:6px">펫팜 한진 반품접수 v' + VERSION
       + '<button id="pp-collapse" title="접기" style="float:right">—</button></div>'
-      + '<div style="color:#b00;margin-bottom:6px">구글시트 확인·작성은 스크립트 범위 밖입니다. '
-      + '시트에서 이미 접수 여부를 확인한 뒤, 미접수 이름만 입력하세요.</div>'
       + '<textarea id="pp-names" rows="4" style="width:100%" placeholder="이름 입력 (줄바꿈으로 여러 명)"></textarea>'
       + '<div style="margin:6px 0">'
       + '<button id="pp-start" style="margin-right:6px">시작</button>'
@@ -789,16 +786,12 @@ function buildPanel() {
       + '<button id="pp-debug">진단</button> '
       + '<span id="pp-status"></span></div>'
       + '<pre id="pp-log" style="height:110px;overflow:auto;background:#f5f5f5;padding:6px;white-space:pre-wrap"></pre>'
-      + '<div style="font-weight:bold;margin:6px 0 2px">시트 작성용 줄</div>'
-      + '<textarea id="pp-results" rows="4" style="width:100%" readonly></textarea>'
-      + '<button id="pp-copy" style="margin-top:6px">복사</button> '
       + '<button id="pp-copy-log" style="margin-top:6px">로그 복사</button>';
   document.body.appendChild(box);
   const panelToggle = makeCollapsible(box, 'pp-fab', loadState().running);
   box.querySelector('#pp-collapse').addEventListener('click', () => panelToggle.setOpen(false));
   panelEls = {
     log: box.querySelector('#pp-log'),
-    results: box.querySelector('#pp-results'),
     status: box.querySelector('#pp-status'),
   };
   box.querySelector('#pp-start').addEventListener('click', () => {
@@ -806,7 +799,7 @@ function buildPanel() {
         .split('\n').map((s) => s.trim()).filter(Boolean);
     if (!names.length) { alert('이름을 입력하세요.'); return; }
     panelToggle.setOpen(true);
-    saveState({ running: true, stage: 'next', queue: names, current: null, results: [], logs: [] });
+    saveState({ running: true, stage: 'next', queue: names, current: null, logs: [] });
     log('시작: ' + names.join(', '));
     if (location.pathname.includes('article_list.php')) processNext();
     else location.href = CONFIG.boardUrl;
@@ -822,9 +815,6 @@ function buildPanel() {
           (a.getAttribute('href') || a.getAttribute('onclick') || a.value || norm(a.textContent)).slice(0, 70)).join(' | ');
       log('행' + i + ': ' + t + ' || ' + links);
     });
-  });
-  box.querySelector('#pp-copy').addEventListener('click', async () => {
-    if (await copyText(panelEls.results.value, panelEls.results)) log('시트 작성용 줄 복사됨');
   });
   box.querySelector('#pp-copy-log').addEventListener('click', async () => {
     if (await copyText(panelEls.log.textContent, null)) log('로그 복사됨');

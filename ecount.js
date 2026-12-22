@@ -2,8 +2,8 @@
 document.addEventListener('keydown', function (e) {
     // F2 키가 눌렸을 때만 실행
     if (e.key === 'F2') {
-        const sendSellBtn = document.getElementById('sendSell');// ERP전송(판매) 버튼
-        const transmitBtn = document.getElementById('transmit');// 전송 버튼
+        const sendSellBtn = document.getElementById('sendSell'); // ERP전송(판매) 버튼
+        const transmitBtn = document.getElementById('transmit'); // 전송 버튼
 
         // 전송 버튼이 있으면 클릭
         if (transmitBtn) {
@@ -35,27 +35,15 @@ document.addEventListener('keydown', function (e) {
 
             console.log("✅ addresses:", addresses);
             console.log("✅ customers:", customers);
-            //console.log("✅ items:", items,items.length);
+            //console.log("✅ items:", items, items.length);
 
-            // 주소 동일성 체크 (첫 번째 null은 무시) / 전체 선택시 첫 번째 열값 null
-            let allAddressSame = true;
-            if (addresses[0] === null) {
-                // 두 번째 요소부터 기준 잡기
-                const baseAddr = addresses[1];
-                allAddressSame = addresses.slice(1).every(addr => addr === baseAddr);
-            } else {
-                // 첫 번째 값 기준으로 비교
-                allAddressSame = addresses.every(addr => addr === addresses[0]);
-            }
+            // 주소 동일성 체크 (null 전부 무시)
+            const validAddresses = addresses.filter(addr => addr !== null);
+            let allAddressSame = validAddresses.every(addr => addr === validAddresses[0]);
 
-            // 주문자 동일성 체크 (첫 번째 null은 무시) / 전체 선택시 첫 번째 열값 null
-            let allCustomerSame = true;
-            if (customers[0] === null) {
-                const baseCust = customers[1];
-                allCustomerSame = customers.slice(1).every(cust => cust === baseCust);
-            } else {
-                allCustomerSame = customers.every(cust => cust === customers[0]);
-            }
+            // 주문자 동일성 체크 (null 전부 무시)
+            const validCustomers = customers.filter(cust => cust !== null);
+            let allCustomerSame = validCustomers.every(cust => cust === validCustomers[0]);
 
             console.log("✅ allAddressSame:", allAddressSame);
             console.log("✅ allCustomerSame:", allCustomerSame);
@@ -65,10 +53,10 @@ document.addEventListener('keydown', function (e) {
                 // 판매 전송 버튼 클릭
                 sendSellBtn.click();
 
-                // 마지막 주문자 값 사용
-                const valueToInsert = customers[customers.length - 1] || '';
-                // 마지막 주소 값 사용
-                const firstAddress = addresses[addresses.length - 1] || '';
+                // 마지막 주문자 값 사용 (null 제외)
+                const valueToInsert = validCustomers[validCustomers.length - 1] || '';
+                // 마지막 주소 값 사용 (null 제외)
+                const firstAddress = validAddresses[validAddresses.length - 1] || '';
 
                 // 주소 -> 담당자 매핑
                 let empValue = '';
@@ -81,9 +69,7 @@ document.addEventListener('keydown', function (e) {
                 }
 
                 // 고정 직배 ID 목록 배열
-                // ID
                 const names = ['kwakjk38668', 'mega2mega2', 'shmegaon', 'mph001', 'mega2994', 'nhplaza1125'];
-                // 목록에 포함되어 있으면 알림창 표시
                 if (names.includes(valueToInsert)) {
                     alert("고정직배 확인");
                 }
@@ -91,13 +77,13 @@ document.addEventListener('keydown', function (e) {
                 // 품목 필터 목록
                 {
                     const itemFilters = [
-                        {keyword: '(냉)', message: '냉장 제품이 포함되어 있습니다.'},
-                        {keyword: '배너', message: 'x-배너가 포함되어 있습니다.'},
-                        {keyword: 'SET', message: 'SET 제품이 포함되어 있습니다.'},
+                        { keyword: '(냉)', message: '냉장 제품이 포함되어 있습니다.' },
+                        { keyword: '배너', message: 'x-배너가 포함되어 있습니다.' },
+                        { keyword: 'SET', message: 'SET 제품이 포함되어 있습니다.' },
                     ];
 
                     if (items.length >= 2) {
-                        itemFilters.forEach(({keyword, message}) => {
+                        itemFilters.forEach(({ keyword, message }) => {
                             if (items.some(item => item?.includes(keyword))) {
                                 alert(message);
                             }
@@ -107,19 +93,16 @@ document.addEventListener('keydown', function (e) {
 
                 // 거래처 입력칸(data-cid="cust")와 담당자 입력칸(data-cid="emp_cd") 감지
                 const observer = new MutationObserver((mutations, obs) => {
-                    // 주문자명 값 찾기
                     const custInput = document.querySelector('input[data-cid="cust"]');
-                    //담당자 값 찾기
                     const empInput = document.querySelector('input[data-cid="emp_cd"]');
 
                     if (custInput && empInput) {
                         empInput.value = empValue; // 담당자 값 입력
                         custInput.value = valueToInsert; // 주문자 값 입력
-
                         obs.disconnect(); // 감지 중단
                     }
                 });
-                observer.observe(document.body, {childList: true, subtree: true});
+                observer.observe(document.body, { childList: true, subtree: true });
 
                 // 5초 후 자동 중단 (타임아웃 처리)
                 setTimeout(() => {
@@ -132,7 +115,6 @@ document.addEventListener('keydown', function (e) {
             else {
                 const proceed = confirm('선택된 주소 또는 주문자가 2건 이상입니다. 진행하시겠습니까?');
                 if (proceed) {
-                    // 판매 전송 버튼 클릭
                     sendSellBtn.click();
                 }
             }
@@ -161,7 +143,6 @@ const observerAmt = new MutationObserver((mutations) => {
     mutations.forEach((mutation) => {
         mutation.addedNodes.forEach((node) => {
             if (node.nodeType === 1) {
-                // 새로 추가된 노드가 행(tr) 또는 셀일 경우 검사
                 if (node.matches('tr') || node.querySelector('[data-item-key="amt_salesXlist"]')) {
                     highlightAmtCells(node);
                 }
@@ -170,4 +151,4 @@ const observerAmt = new MutationObserver((mutations) => {
     });
 });
 
-observerAmt.observe(document.body, {childList: true, subtree: true});
+observerAmt.observe(document.body, { childList: true, subtree: true });

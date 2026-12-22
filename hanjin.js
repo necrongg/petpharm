@@ -1,4 +1,4 @@
-const VERSION = '1.0.35';
+const VERSION = '1.0.37';
 
   // ===== 설정 상수 =====
   const CONFIG = {
@@ -13,6 +13,9 @@ const VERSION = '1.0.35';
       'http://gdadmin.petpharm.co.kr/share/member_crm_detail.php?memNo=' +
       encodeURIComponent(memNo) + '&navTabs=detail',
     hanjinUrl: 'https://focus.hanjin.com/return/listup2',
+    sheetId: '11H5rWjp-h3HkIEiHyfGQVQwjrJTiT9d7USMHJUizB-0',
+    sheetUrl: 'https://docs.google.com/spreadsheets/d/11H5rWjp-h3HkIEiHyfGQVQwjrJTiT9d7USMHJUizB-0/edit?gid=0#gid=0',
+    sheetCsvUrl: 'https://docs.google.com/spreadsheets/d/11H5rWjp-h3HkIEiHyfGQVQwjrJTiT9d7USMHJUizB-0/export?format=csv&gid=0',
     replyTitle: '답변완료☏',
     templateLabel: '[고도몰] 1:1문의 반품신청건에 대한 안내 답변(고정)',
     timeoutMs: 20000,
@@ -308,7 +311,7 @@ const VERSION = '1.0.35';
       st.stage = 'idle';
       st.current = null;
       saveState(st);
-      log('✅ 모든 건 완료. 아래 시트 작성용 줄을 복사해 시트에 붙여넣으세요.');
+      log('✅ 모든 건 완료.');
       renderPanel();
       return;
     }
@@ -373,7 +376,7 @@ const VERSION = '1.0.35';
       // 답변 상태 콤보 기본값이 답변완료일 수 있어 중복 판단에 쓰지 않는다.
       // 중복 방지는 게시판 목록의 답변상태로 이미 확인했다.
 
-      // 양식은 직접 클릭해야 저장된 양식이 불러와짐: 콤보 클릭 → 옵션 클릭 → 1초 대기
+      // 양식은 직접 클릭해야 저장된 양식이 불러와짐: 콤보 클릭 → 옵션 클릭 → 2초 대기
       const templateOpt = Array.from(templateSel.options)
         .find((o) => norm(o.textContent) === CONFIG.templateLabel);
       if (!templateOpt) throw new Error('고정 양식을 찾지 못했습니다.');
@@ -388,7 +391,7 @@ const VERSION = '1.0.35';
       templateSel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       templateSel.dispatchEvent(new Event('input', { bubbles: true }));
       templateSel.dispatchEvent(new Event('change', { bubbles: true }));
-      await sleep(3000);
+      await sleep(2000);
       log(cur.name + ': 고정 양식 본문 적용 확인');
 
       if (statusSel && !setSelectByText(statusSel, '답변완료')) {
@@ -692,14 +695,138 @@ const VERSION = '1.0.35';
       const st2 = loadState();
       if (!st2.running) return;
       st2.results.push(cur.sheetLine);
-      st2.current = null;
-      st2.stage = 'next';
+      st2.stage = 'sheet';
       saveState(st2);
-      log('✅ ' + cur.name + ' 완료: ' + cur.sheetLine);
-      location.href = CONFIG.boardUrl;
+      log('✅ ' + cur.name + ' 접수 완료: ' + cur.sheetLine + ' → 시트 작성으로 이동');
+      location.href = CONFIG.sheetUrl;
     } catch (e) {
       fail(cur.name + ' 한진 단계: ' + e.message);
     }
+  }
+
+
+  // ===== 4단계: 구글시트 B열 직접 작성 =====
+  function parseCsv(text) {
+    const rows = [];
+    let row = [], cell = '', inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') { cell += '"'; i++; }
+          else inQuotes = false;
+        } else cell += ch;
+      } else if (ch === '"') inQuotes = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); cell = '';
+        rows.push(row); row = [];
+      } else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+
+  function gmGet(url) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: 'GET', url, anonymous: false,
+        onload: (res) => (res.status >= 200 && res.status < 300)
+          ? resolve(res.responseText)
+          : reject(new Error('HTTP ' + res.status)),
+        onerror: () => reject(new Error('요청 실패')),
+        ontimeout: () => reject(new Error('요청 시간 초과')),
+        timeout: 15000,
+      });
+    });
+  }
+
+  function pressKey(el, key) {
+    const opts = { key, code: key === 'Enter' ? 'Enter' : key, bubbles: true, cancelable: true };
+    el.dispatchEvent(new KeyboardEvent('keydown', opts));
+    el.dispatchEvent(new KeyboardEvent('keypress', opts));
+    el.dispatchEvent(new KeyboardEvent('keyup', opts));
+  }
+
+  let sheetRunning = false;
+  async function doSheet() {
+    if (sheetRunning) return;
+    sheetRunning = true;
+    const st = loadState();
+    const cur = st.current;
+    const finish = () => {
+      const st2 = loadState();
+      st2.current = null;
+      st2.stage = 'next';
+      saveState(st2);
+      location.href = CONFIG.boardUrl;
+    };
+    if (!cur || !cur.sheetLine) { finish(); return; }
+    try {
+      // CSV로 B열 마지막 내용 행 계산 (로그인 쿠키 사용)
+      const csv = await gmGet(CONFIG.sheetCsvUrl);
+      if (/^\s*</.test(csv)) throw new Error('시트 CSV를 받지 못했습니다(로그인 확인 필요)');
+      const rows = parseCsv(csv);
+      const bValues = rows.map((r) => norm(r[1] || ''));
+      if (bValues.includes(norm(cur.sheetLine))) {
+        log(cur.name + ': 시트 B열에 같은 줄이 이미 있어 작성 생략');
+        finish();
+        return;
+      }
+      let lastRow = 0;
+      bValues.forEach((v, i) => { if (v) lastRow = i + 1; });
+      const targetRow = lastRow + 1;
+      log(cur.name + ': 시트 B' + targetRow + '에 작성 시도');
+
+      // 이름 상자로 셀 이동
+      const nameBox = await waitFor(() => {
+        const inputs = Array.from(document.querySelectorAll('input'));
+        return inputs.find((i) => {
+          const label = (i.getAttribute('aria-label') || '') + ' ' + (i.title || '');
+          return /이름 상자|Name Box|이름상자/i.test(label) && isVisible(i);
+        }) || document.querySelector('input.waffle-name-box')
+          || inputs.find((i) => isVisible(i) && /^[A-Z]+\d+$/.test(i.value || '')
+            && i.getBoundingClientRect().top < 200);
+      }, '이름 상자', 15000);
+      nameBox.focus();
+      nameBox.select();
+      setValue(nameBox, 'B' + targetRow);
+      nameBox.focus();
+      pressKey(nameBox, 'Enter');
+      await sleep(800);
+
+      // 셀 입력: 붙여넣기 이벤트 시도 후 타이핑 이벤트, Enter 확정
+      const grid = document.querySelector('.grid-container, [role="grid"], canvas')
+        || document.body;
+      grid.focus && grid.focus();
+      let pasted = false;
+      try {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', cur.sheetLine);
+        pasted = document.dispatchEvent(new ClipboardEvent('paste', {
+          bubbles: true, cancelable: true, clipboardData: dt,
+        }));
+      } catch (e) { pasted = false; }
+      await sleep(500);
+      // 붙여넣기가 안 먹었으면 셀 편집기(텍스트 영역)가 열렸는지 보고 직접 입력
+      const editor = document.querySelector('textarea.cell-input, .cell-input textarea, textarea[aria-label]');
+      if (editor && isVisible(editor)) {
+        setValue(editor, cur.sheetLine);
+      } else if (!pasted) {
+        // 타이핑 시작 이벤트로 편집 모드 진입 시도
+        pressKey(document.activeElement || document.body, cur.sheetLine[0]);
+        await sleep(500);
+        const ed2 = document.querySelector('textarea.cell-input, .cell-input textarea, textarea[aria-label]');
+        if (ed2 && isVisible(ed2)) setValue(ed2, cur.sheetLine);
+      }
+      pressKey(document.activeElement || document.body, 'Enter');
+      await sleep(1500);
+      log(cur.name + ': 시트 B' + targetRow + ' 작성 완료(화면에서 확인하세요)');
+    } catch (e) {
+      log('⚠️ ' + cur.name + ': 시트 작성 실패 - ' + e.message + ' (접수는 완료, 줄: ' + cur.sheetLine + ')');
+    }
+    finish();
   }
 
   // ===== 패널 UI (gdadmin) / 상태 표시 (한진) =====
@@ -910,10 +1037,14 @@ const VERSION = '1.0.35';
         else location.href = CONFIG.boardUrl;
       } else if (st.stage === 'hanjin') {
         location.href = CONFIG.hanjinUrl;
+      } else if (st.stage === 'sheet') {
+        location.href = CONFIG.sheetUrl;
       }
     } else if (host === 'focus.hanjin.com') {
       buildHanjinStatus();
       if (st.running && st.stage === 'hanjin') doHanjin();
+    } else if (host === 'docs.google.com') {
+      if (st.running && st.stage === 'sheet') doSheet();
     }
   }
 

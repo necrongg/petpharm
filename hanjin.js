@@ -388,7 +388,7 @@ const VERSION = '1.0.35';
       templateSel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       templateSel.dispatchEvent(new Event('input', { bubbles: true }));
       templateSel.dispatchEvent(new Event('change', { bubbles: true }));
-      await sleep(2000);
+      await sleep(3000);
       log(cur.name + ': 고정 양식 본문 적용 확인');
 
       if (statusSel && !setSelectByText(statusSel, '답변완료')) {

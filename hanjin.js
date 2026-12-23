@@ -1,4 +1,4 @@
-const VERSION = '1.0.44';
+const VERSION = '1.0.45';
 
 // ===== 설정 상수 =====
 const CONFIG = {
@@ -838,6 +838,7 @@ function buildPanel() {
       + '<textarea id="pp-names" rows="4" style="width:100%" placeholder="이름 입력 (줄바꿈으로 여러 명)"></textarea>'
       + '<div style="margin:6px 0">'
       + '<button id="pp-start" style="margin-right:6px">시작</button>'
+      + '<button id="pp-start-checked" style="margin-right:6px">체크한 인원 접수</button>'
       + '<button id="pp-stop" style="margin-right:6px">중지</button>'
       + '<button id="pp-debug">진단</button> '
       + '<span id="pp-status"></span></div>'
@@ -854,15 +855,31 @@ function buildPanel() {
     results: box.querySelector('#pp-results'),
     status: box.querySelector('#pp-status'),
   };
-  box.querySelector('#pp-start').addEventListener('click', () => {
-    const names = box.querySelector('#pp-names').value
-        .split('\n').map((s) => s.trim()).filter(Boolean);
-    if (!names.length) { alert('이름을 입력하세요.'); return; }
+  const startWith = (names) => {
     panelToggle.setOpen(true);
     saveState({ running: true, stage: 'next', queue: names, current: null, results: [], logs: [] });
     log('시작: ' + names.join(', '));
     if (location.pathname.includes('article_list.php')) processNext();
     else location.href = CONFIG.boardUrl;
+  };
+  box.querySelector('#pp-start').addEventListener('click', () => {
+    const names = box.querySelector('#pp-names').value
+        .split('\n').map((s) => s.trim()).filter(Boolean);
+    if (!names.length) { alert('이름을 입력하세요.'); return; }
+    startWith(names);
+  });
+  box.querySelector('#pp-start-checked').addEventListener('click', () => {
+    const names = [];
+    document.querySelectorAll('input[type="checkbox"]:checked').forEach((cb) => {
+      if (box.contains(cb)) return;
+      const tr = cb.closest('tr');
+      if (!tr) return;
+      const m = norm(tr.textContent).match(/[A-Za-z0-9_.\-]+\s*\(\s*([^()]+?)\s*\)/);
+      if (m && !names.includes(m[1].trim())) names.push(m[1].trim());
+    });
+    if (!names.length) { alert('체크한 인원이 없습니다. 게시판 목록에서 체크박스를 체크하세요.'); return; }
+    box.querySelector('#pp-names').value = names.join('\n');
+    startWith(names);
   });
   box.querySelector('#pp-stop').addEventListener('click', stopAll);
   box.querySelector('#pp-debug').addEventListener('click', () => {

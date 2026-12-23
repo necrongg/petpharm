@@ -1,4 +1,4 @@
-const VERSION = '1.0.42';
+const VERSION = '1.0.43';
 
 // ===== 설정 상수 =====
 const CONFIG = {
@@ -464,16 +464,17 @@ async function doReply() {
     for (let attempt = 0; attempt <= 2; attempt++) {
       await clickTemplateOption(templateOpt, 2000);
       const bodyInfo = editorBodyText();
+      const hasHangul = /[가-힣]/.test(bodyInfo.text || '');
       log(cur.name + ': 에디터 본문 확인 - 출처 ' + bodyInfo.source
-          + ', 길이 ' + bodyInfo.length);
-      if (bodyInfo.text) { templateApplied = true; break; }
+          + ', 길이 ' + bodyInfo.length + ', 한글 ' + (hasHangul ? '있음' : '없음'));
+      if (hasHangul) { templateApplied = true; break; }
       if (attempt < 2) {
-        log(cur.name + ': 고정 양식 본문이 비어 있어 재선택합니다 (' + (attempt + 1) + '/2)');
+        log(cur.name + ': 고정 양식 본문에 한글이 없어 재선택합니다 (' + (attempt + 1) + '/2)');
         if (noneOpt) await clickTemplateOption(noneOpt, 500);
       }
     }
     if (!templateApplied) {
-      throw new Error('고정 양식 본문이 적용되지 않았습니다 (재선택 2회 후에도 에디터가 비어 있음).');
+      throw new Error('고정 양식 본문이 적용되지 않았습니다 (재선택 2회 후에도 에디터에 한글 없음).');
     }
     log(cur.name + ': 고정 양식 본문 적용 확인');
 

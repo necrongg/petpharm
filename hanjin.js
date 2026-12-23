@@ -1,4 +1,4 @@
-const VERSION = '1.0.41';
+const VERSION = '1.0.42';
 
 // ===== 설정 상수 =====
 const CONFIG = {
@@ -338,30 +338,81 @@ async function processNextInner() {
 }
 
 // ===== 2단계: 답변 작성 페이지 자동 입력 =====
-// 에디터 영역(.se2_input_area / husky_seditor) 안 텍스트만 확인 (iframe 내부 포함)
+// 에디터 본문 확인: SmartEditor 본문이 .se2_input_area 밖 iframe이나
+// 숨은 textarea(ir1 등)에 있을 수 있어 세 곳을 모두 확인한다.
+// 툴바/버튼 글자는 본문으로 세지 않는다.
+function cleanEditorText(raw) {
+  return norm(String(raw || '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&nbsp;|&#160;/gi, ' ')
+      .replace(/[​‌‍﻿]/g, ''));
+}
 function editorBodyText() {
-  const areas = Array.from(document.querySelectorAll(
-      '.se2_input_area.husky_seditor_editing_area_container, .se2_input_area'));
-  let text = '';
-  const walk = (node) => {
+  const candidates = [];
+  const add = (source, raw) => {
+    const text = cleanEditorText(raw);
+    if (text) candidates.push({ source, text });
+  };
+  const isToolbarish = (el) => {
+    const tag = el.tagName || '';
+    if (['SCRIPT', 'STYLE', 'BUTTON', 'SELECT', 'INPUT'].includes(tag)) return true;
+    const cls = String(el.className || '');
+    return /toolbar|tool_bar|se2_tool|husky.*tool|btn|button/i.test(cls);
+  };
+  const walk = (node, out) => {
     if (!node) return;
-    if (node.nodeType === 9) { // document
-      if (node.body) walk(node.body);
+    if (node.nodeType === 9) { if (node.body) walk(node.body, out); return; }
+    if (node.nodeType === 3) { out.push(node.textContent); return; }
+    if (node.nodeType !== 1 || isToolbarish(node)) return;
+    if (node.tagName === 'TEXTAREA') { out.push(node.value || ''); return; }
+    if (node.tagName === 'IFRAME') {
+      try { walk(node.contentDocument, out); } catch (e) { /* 무시 */ }
       return;
     }
-    if (['SCRIPT','STYLE','BUTTON','SELECT'].includes(node.tagName)) return;
-    if (node.tagName === 'TEXTAREA' || node.tagName === 'INPUT') {
-      text += ' ' + (node.value || '');
-    }
-    node.childNodes && node.childNodes.forEach((child) => {
-      if (child.nodeType === 3) text += ' ' + child.textContent;
-      else if (child.tagName === 'IFRAME') {
-        try { walk(child.contentDocument); } catch (e) { /* 무시 */ }
-      } else walk(child);
-    });
+    node.childNodes.forEach((child) => walk(child, out));
   };
-  areas.forEach(walk);
-  return norm(text);
+
+  // 1) .se2_input_area 내부 (iframe 포함)
+  document.querySelectorAll(
+      '.se2_input_area.husky_seditor_editing_area_container, .se2_input_area'
+  ).forEach((area, i) => {
+    const out = [];
+    walk(area, out);
+    add('.se2_input_area[' + i + ']', out.join(' '));
+  });
+
+  // 2) 페이지 모든 iframe body (에디터 iframe이 영역 밖에 있는 경우)
+  document.querySelectorAll('iframe').forEach((frame, i) => {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc || !doc.body) return;
+      const out = [];
+      walk(doc.body, out);
+      const label = frame.id || frame.name || frame.className || i;
+      add('iframe(' + label + ')', out.join(' '));
+    } catch (e) { /* 다른 출처 iframe 무시 */ }
+  });
+
+  // 3) 에디터 관련 textarea 값 (숨은 ir1 등 포함)
+  document.querySelectorAll('textarea').forEach((ta) => {
+    const key = [ta.id, ta.name, ta.className].join(' ');
+    let nearSe2 = false;
+    let node = ta;
+    for (let d = 0; d < 2 && node; d++) {
+      if (node.querySelector && node.querySelector('.se2_input_area, [class*="husky_seditor"]')) {
+        nearSe2 = true; break;
+      }
+      node = node.parentElement;
+    }
+    if (/ir\d*|editor|contents|se2|husky/i.test(key) || nearSe2) {
+      add('textarea(' + (ta.id || ta.name || ta.className || '?') + ')', ta.value || '');
+    }
+  });
+
+  if (!candidates.length) return { text: '', source: '없음', length: 0 };
+  candidates.sort((a, b) => b.text.length - a.text.length);
+  const best = candidates[0];
+  return { text: best.text, source: best.source, length: best.text.length };
 }
 
 let replyRunning = false;
@@ -412,7 +463,10 @@ async function doReply() {
     let templateApplied = false;
     for (let attempt = 0; attempt <= 2; attempt++) {
       await clickTemplateOption(templateOpt, 2000);
-      if (editorBodyText()) { templateApplied = true; break; }
+      const bodyInfo = editorBodyText();
+      log(cur.name + ': 에디터 본문 확인 - 출처 ' + bodyInfo.source
+          + ', 길이 ' + bodyInfo.length);
+      if (bodyInfo.text) { templateApplied = true; break; }
       if (attempt < 2) {
         log(cur.name + ': 고정 양식 본문이 비어 있어 재선택합니다 (' + (attempt + 1) + '/2)');
         if (noneOpt) await clickTemplateOption(noneOpt, 500);

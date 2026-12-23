@@ -1,4 +1,4 @@
-const VERSION = '1.0.40';
+const VERSION = '1.0.41';
 
 // ===== 설정 상수 =====
 const CONFIG = {
@@ -341,7 +341,7 @@ async function processNextInner() {
 // 에디터 영역(.se2_input_area / husky_seditor) 안 텍스트만 확인 (iframe 내부 포함)
 function editorBodyText() {
   const areas = Array.from(document.querySelectorAll(
-      '.se2_input_area, .husky_seditor_editing_area_container, [class*="husky_seditor"]'));
+      '.se2_input_area.husky_seditor_editing_area_container, .se2_input_area'));
   let text = '';
   const walk = (node) => {
     if (!node) return;
@@ -349,6 +349,7 @@ function editorBodyText() {
       if (node.body) walk(node.body);
       return;
     }
+    if (['SCRIPT','STYLE','BUTTON','SELECT'].includes(node.tagName)) return;
     if (node.tagName === 'TEXTAREA' || node.tagName === 'INPUT') {
       text += ' ' + (node.value || '');
     }

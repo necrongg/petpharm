@@ -1,4 +1,4 @@
-const VERSION = '1.0.43';
+const VERSION = '1.0.44';
 
 // ===== 설정 상수 =====
 const CONFIG = {
@@ -338,9 +338,9 @@ async function processNextInner() {
 }
 
 // ===== 2단계: 답변 작성 페이지 자동 입력 =====
-// 에디터 본문 확인: SmartEditor 본문이 .se2_input_area 밖 iframe이나
-// 숨은 textarea(ir1 등)에 있을 수 있어 세 곳을 모두 확인한다.
-// 툴바/버튼 글자는 본문으로 세지 않는다.
+// 에디터 본문 확인: '답변 내용' 셀의 바깥 iframe 안에 안쪽 iframe
+// (name/title에 '글쓰기 영역' 포함)이 있고 실제 본문은 그 안쪽 body다.
+// 바깥 iframe/textarea/툴바 글자는 본문으로 세지 않는다.
 function cleanEditorText(raw) {
   return norm(String(raw || '')
       .replace(/<[^>]*>/g, ' ')
@@ -348,71 +348,37 @@ function cleanEditorText(raw) {
       .replace(/[​‌‍﻿]/g, ''));
 }
 function editorBodyText() {
-  const candidates = [];
-  const add = (source, raw) => {
-    const text = cleanEditorText(raw);
-    if (text) candidates.push({ source, text });
-  };
-  const isToolbarish = (el) => {
-    const tag = el.tagName || '';
-    if (['SCRIPT', 'STYLE', 'BUTTON', 'SELECT', 'INPUT'].includes(tag)) return true;
-    const cls = String(el.className || '');
-    return /toolbar|tool_bar|se2_tool|husky.*tool|btn|button/i.test(cls);
-  };
-  const walk = (node, out) => {
-    if (!node) return;
-    if (node.nodeType === 9) { if (node.body) walk(node.body, out); return; }
-    if (node.nodeType === 3) { out.push(node.textContent); return; }
-    if (node.nodeType !== 1 || isToolbarish(node)) return;
-    if (node.tagName === 'TEXTAREA') { out.push(node.value || ''); return; }
-    if (node.tagName === 'IFRAME') {
-      try { walk(node.contentDocument, out); } catch (e) { /* 무시 */ }
-      return;
+  // 중첩 iframe까지 재귀 탐색해 name/title에 '글쓰기 영역'이 있는 iframe만 찾는다.
+  const findWritingFrame = (doc) => {
+    if (!doc || !doc.querySelectorAll) return null;
+    const frames = Array.from(doc.querySelectorAll('iframe'));
+    for (const frame of frames) {
+      const label = [frame.name, frame.title,
+        frame.getAttribute && frame.getAttribute('name'),
+        frame.getAttribute && frame.getAttribute('title')]
+          .filter(Boolean).join(' ');
+      if (label.includes('글쓰기 영역')) return frame;
     }
-    node.childNodes.forEach((child) => walk(child, out));
+    for (const frame of frames) {
+      try {
+        const found = findWritingFrame(frame.contentDocument);
+        if (found) return found;
+      } catch (e) { /* 다른 출처 iframe 무시 */ }
+    }
+    return null;
   };
-
-  // 1) .se2_input_area 내부 (iframe 포함)
-  document.querySelectorAll(
-      '.se2_input_area.husky_seditor_editing_area_container, .se2_input_area'
-  ).forEach((area, i) => {
-    const out = [];
-    walk(area, out);
-    add('.se2_input_area[' + i + ']', out.join(' '));
-  });
-
-  // 2) 페이지 모든 iframe body (에디터 iframe이 영역 밖에 있는 경우)
-  document.querySelectorAll('iframe').forEach((frame, i) => {
-    try {
-      const doc = frame.contentDocument;
-      if (!doc || !doc.body) return;
-      const out = [];
-      walk(doc.body, out);
-      const label = frame.id || frame.name || frame.className || i;
-      add('iframe(' + label + ')', out.join(' '));
-    } catch (e) { /* 다른 출처 iframe 무시 */ }
-  });
-
-  // 3) 에디터 관련 textarea 값 (숨은 ir1 등 포함)
-  document.querySelectorAll('textarea').forEach((ta) => {
-    const key = [ta.id, ta.name, ta.className].join(' ');
-    let nearSe2 = false;
-    let node = ta;
-    for (let d = 0; d < 2 && node; d++) {
-      if (node.querySelector && node.querySelector('.se2_input_area, [class*="husky_seditor"]')) {
-        nearSe2 = true; break;
-      }
-      node = node.parentElement;
-    }
-    if (/ir\d*|editor|contents|se2|husky/i.test(key) || nearSe2) {
-      add('textarea(' + (ta.id || ta.name || ta.className || '?') + ')', ta.value || '');
-    }
-  });
-
-  if (!candidates.length) return { text: '', source: '없음', length: 0 };
-  candidates.sort((a, b) => b.text.length - a.text.length);
-  const best = candidates[0];
-  return { text: best.text, source: best.source, length: best.text.length };
+  const frame = findWritingFrame(document);
+  if (!frame) {
+    return { text: '', source: '글쓰기 영역 iframe 못 찾음', length: 0 };
+  }
+  let text = '';
+  try {
+    const body = frame.contentDocument && frame.contentDocument.body;
+    text = cleanEditorText(body ? body.textContent : '');
+  } catch (e) {
+    return { text: '', source: '글쓰기 영역 iframe 못 찾음', length: 0 };
+  }
+  return { text, source: '글쓰기 영역 iframe', length: text.length };
 }
 
 let replyRunning = false;

@@ -1,4 +1,4 @@
-const VERSION = '1.0.39';
+const VERSION = '1.0.40';
 
 // ===== 설정 상수 =====
 const CONFIG = {
@@ -338,17 +338,29 @@ async function processNextInner() {
 }
 
 // ===== 2단계: 답변 작성 페이지 자동 입력 =====
+// 에디터 영역(.se2_input_area / husky_seditor) 안 텍스트만 확인 (iframe 내부 포함)
 function editorBodyText() {
+  const areas = Array.from(document.querySelectorAll(
+      '.se2_input_area, .husky_seditor_editing_area_container, [class*="husky_seditor"]'));
   let text = '';
-  const walk = (doc) => {
-    if (!doc || !doc.body) return;
-    text += ' ' + norm(doc.body.textContent);
-    doc.querySelectorAll('iframe').forEach((f) => {
-      try { walk(f.contentDocument); } catch (e) { /* 무시 */ }
+  const walk = (node) => {
+    if (!node) return;
+    if (node.nodeType === 9) { // document
+      if (node.body) walk(node.body);
+      return;
+    }
+    if (node.tagName === 'TEXTAREA' || node.tagName === 'INPUT') {
+      text += ' ' + (node.value || '');
+    }
+    node.childNodes && node.childNodes.forEach((child) => {
+      if (child.nodeType === 3) text += ' ' + child.textContent;
+      else if (child.tagName === 'IFRAME') {
+        try { walk(child.contentDocument); } catch (e) { /* 무시 */ }
+      } else walk(child);
     });
   };
-  walk(document);
-  return text;
+  areas.forEach(walk);
+  return norm(text);
 }
 
 let replyRunning = false;
@@ -373,22 +385,41 @@ async function doReply() {
     // 답변 상태 콤보 기본값이 답변완료일 수 있어 중복 판단에 쓰지 않는다.
     // 중복 방지는 게시판 목록의 답변상태로 이미 확인했다.
 
-    // 양식은 직접 클릭해야 저장된 양식이 불러와짐: 콤보 클릭 → 옵션 클릭 → 2초 대기
+    // 양식은 직접 클릭해야 저장된 양식이 불러와짐: 콤보 클릭 → 옵션 클릭 → 대기
     const templateOpt = Array.from(templateSel.options)
         .find((o) => norm(o.textContent) === CONFIG.templateLabel);
     if (!templateOpt) throw new Error('고정 양식을 찾지 못했습니다.');
-    templateSel.focus();
-    templateSel.click();
-    await sleep(300);
-    templateOpt.selected = true;
-    templateSel.value = templateOpt.value;
-    templateOpt.click();
-    templateSel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    templateSel.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    templateSel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    templateSel.dispatchEvent(new Event('input', { bubbles: true }));
-    templateSel.dispatchEvent(new Event('change', { bubbles: true }));
-    await sleep(2000);
+    const noneOpt = Array.from(templateSel.options)
+            .find((o) => /선택\s*안함|선택하세요|없음/.test(norm(o.textContent)))
+        || Array.from(templateSel.options).find((o) => o !== templateOpt && !o.value)
+        || Array.from(templateSel.options).find((o) => o !== templateOpt);
+    const clickTemplateOption = async (opt, waitMs) => {
+      templateSel.focus();
+      templateSel.click();
+      await sleep(300);
+      opt.selected = true;
+      templateSel.value = opt.value;
+      opt.click();
+      templateSel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      templateSel.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      templateSel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      templateSel.dispatchEvent(new Event('input', { bubbles: true }));
+      templateSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(waitMs);
+    };
+    // 본문이 비어 있으면 선택안함으로 바꿨다가 다시 선택 (최대 2회 재시도)
+    let templateApplied = false;
+    for (let attempt = 0; attempt <= 2; attempt++) {
+      await clickTemplateOption(templateOpt, 2000);
+      if (editorBodyText()) { templateApplied = true; break; }
+      if (attempt < 2) {
+        log(cur.name + ': 고정 양식 본문이 비어 있어 재선택합니다 (' + (attempt + 1) + '/2)');
+        if (noneOpt) await clickTemplateOption(noneOpt, 500);
+      }
+    }
+    if (!templateApplied) {
+      throw new Error('고정 양식 본문이 적용되지 않았습니다 (재선택 2회 후에도 에디터가 비어 있음).');
+    }
     log(cur.name + ': 고정 양식 본문 적용 확인');
 
     if (statusSel && !setSelectByText(statusSel, '답변완료')) {
